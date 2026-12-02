@@ -69,7 +69,7 @@ The endpoint is stateless, answers with JSON (no SSE stream), and refuses reques
 ## Model
 
 - **Test group**: `id`, `description`, optional `parentId`. A group with a parent is a sub group, and a sub group cannot have sub groups of its own.
-- **Test**: `id`, `groupId`, `shortDescription`, `fullDescription` (the plan). Tests can be soft deleted and restored. Deleted tests are left out of the counts but their pages and history stay.
+- **Test**: `id`, `groupId`, `shortDescription`, `fullDescription` (the plan, plain text), and optionally `definition` (the test case definition as Markdown) with `definitionPath` (where that file lives in the source repository). Tests can be soft deleted and restored. Deleted tests are left out of the counts but their pages and history stay.
 - **Test result**: `testId`, `runAt`, `status` (`pass` or `fail`), optional `failureDescription`. Results are append only; nothing can change them and the database refuses updates and deletes.
 
 `runAt` is an ISO 8601 date-time with an offset, such as `2026-11-16T09:30:00+01:00` or `2026-11-16T08:30:00Z`. It is stored and shown as sent. The latest result of a test is the one with the latest instant; on a tie, the one reported last wins.
@@ -87,9 +87,9 @@ All bodies are JSON. Errors come back as `{ "error": "..." }` with a 4xx status.
 | POST | `/api/groups` | `{ id, description, parentId? }` | 201 group; 409 if the id exists; 400 if the parent is missing or is itself a sub group |
 | GET | `/api/groups/{id}` | | group |
 | GET | `/api/tests?groupId=&includeDeleted=true` | | tests, deleted ones only with `includeDeleted=true` |
-| POST | `/api/tests` | `{ id, groupId, shortDescription, fullDescription? }` | 201 test; 409 if the id exists |
+| POST | `/api/tests` | `{ id, groupId, shortDescription, fullDescription?, definition?, definitionPath? }` | 201 test; 409 if the id exists |
 | GET | `/api/tests/{id}` | | test with `latestResult` |
-| PATCH | `/api/tests/{id}` | `{ shortDescription?, fullDescription? }` | updated test |
+| PATCH | `/api/tests/{id}` | `{ shortDescription?, fullDescription?, definition?, definitionPath? }` | updated test; fields left out keep their value, an empty string clears one |
 | DELETE | `/api/tests/{id}` | | soft deletes, returns the test |
 | POST | `/api/tests/{id}/restore` | | undeletes, returns the test |
 | GET | `/api/tests/{id}/results?limit=` | | results, newest first |
@@ -114,7 +114,7 @@ curl -s -X POST localhost:3000/api/results -H 'content-type: application/json' -
 ## Pages
 
 - `/` lists the top-level groups with pass, fail and not-run counts. Expand a group to see its sub groups and tests, and a sub group to see its tests.
-- `/tests/{id}` shows a test's plan and history, newest first. Expand a failed run to read the failure description.
+- `/tests/{id}` shows a test's plan and history, newest first. The Plan section shows the full description as plain text and, below it, the `definition` rendered from Markdown with its `definitionPath`. The renderer escapes everything, so HTML in a definition shows as text. Expand a failed run to read the failure description.
 
 ## Development
 

@@ -71,7 +71,7 @@ const TOOLS = [
   {
     name: 'get_test',
     title: 'Get a test',
-    description: 'One test with its short description, full description (the plan), deleted flag and latest result.',
+    description: 'One test with its short description, full description (the plan), Markdown definition and its path, deleted flag and latest result.',
     inputSchema: object({ id: idSchema('Test id.') }, ['id']),
     annotations: READ,
     run: (ops, args, baseUrl) => withPage(baseUrl, args.id, ops.getTest(args)),
@@ -85,6 +85,8 @@ const TOOLS = [
       groupId: idSchema('Group the test belongs to. It must exist.'),
       shortDescription: { type: 'string', minLength: 1, maxLength: 500, description: 'One-line name shown in the summary.' },
       fullDescription: { type: 'string', maxLength: 200000, description: 'The test plan. Plain text; line breaks are kept.' },
+      definition: { type: 'string', maxLength: 200000, description: 'The test case definition as Markdown, shown rendered in the Plan section of the test page. Send an empty string to clear it.' },
+      definitionPath: { type: 'string', maxLength: 500, description: 'Where the definition lives in the source repository, for example "docs/test-cases/app/login/APP-001.md". Shown above the definition.' },
     }, ['id', 'groupId', 'shortDescription']),
     annotations: WRITE,
     run: (ops, args, baseUrl) => withPage(baseUrl, args.id, ops.createTest(args)),
@@ -92,11 +94,13 @@ const TOOLS = [
   {
     name: 'update_test',
     title: 'Edit test descriptions',
-    description: 'Change the short description, the full description or both. Only these two fields can be edited.',
+    description: 'Change the short description, the full description, the Markdown definition or its path. Only these fields can be edited; fields left out keep their value.',
     inputSchema: object({
       id: idSchema('Test id.'),
       shortDescription: { type: 'string', minLength: 1, maxLength: 500 },
       fullDescription: { type: 'string', maxLength: 200000 },
+      definition: { type: 'string', maxLength: 200000, description: 'The test case definition as Markdown, shown rendered in the Plan section of the test page. Send an empty string to clear it.' },
+      definitionPath: { type: 'string', maxLength: 500, description: 'Where the definition lives in the source repository, for example "docs/test-cases/app/login/APP-001.md". Shown above the definition.' },
     }, ['id']),
     annotations: TOGGLE,
     run: (ops, args) => ops.updateTest(args),

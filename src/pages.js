@@ -1,4 +1,5 @@
 import { HttpError } from './http.js';
+import { renderMarkdown } from './markdown.js';
 
 class Raw {
   constructor(value) {
@@ -74,6 +75,21 @@ summary:hover, a.row:hover { background: #f3f6f9; }
 .crumbs { margin: 0 0 16px; color: var(--muted); }
 .plan { white-space: pre-wrap; border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px;
   background: var(--head); overflow-wrap: anywhere; }
+.definition-source { margin: 14px 0 6px; }
+.markdown { border: 1px solid var(--line); border-radius: 6px; padding: 4px 16px; overflow-wrap: anywhere; }
+.markdown h3 { font-size: 1.05rem; margin: 18px 0 6px; }
+.markdown h4, .markdown h5, .markdown h6 { font-size: 0.95rem; margin: 16px 0 4px; }
+.markdown p, .markdown ul, .markdown ol, .markdown table, .markdown pre, .markdown blockquote { margin: 8px 0; }
+.markdown ul, .markdown ol { padding-left: 1.6em; }
+.markdown li { margin: 3px 0; }
+.markdown pre { background: var(--head); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px;
+  overflow-x: auto; }
+.markdown pre code { background: none; border: 0; padding: 0; }
+.markdown table { border-collapse: collapse; display: block; overflow-x: auto; }
+.markdown th, .markdown td { border: 1px solid var(--line); padding: 4px 10px; text-align: left; vertical-align: top; }
+.markdown th { background: var(--head); }
+.markdown blockquote { border-left: 3px solid var(--line); padding-left: 12px; color: var(--muted); }
+.markdown hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0 0; }
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; }
@@ -203,9 +219,13 @@ ${test.deleted ? html` <span class="badge deleted">DELETED</span>` : ''}</h1>
   ${test.deleted ? html`<dt>Deleted</dt><dd>${formatDateTime(test.deletedAt)}</dd>` : ''}
 </dl>
 <h2>Plan</h2>
-${test.fullDescription
-    ? html`<div class="plan">${test.fullDescription}</div>`
-    : html`<p class="empty">No full description yet.</p>`}
+${test.fullDescription ? html`<div class="plan">${test.fullDescription}</div>` : ''}
+${test.definition ? html`
+<p class="definition-source muted">Test case definition${test.definitionPath
+    ? html` from <code>${test.definitionPath}</code>` : ''}</p>
+<div class="markdown">${new Raw(renderMarkdown(test.definition))}</div>` : ''}
+${!test.fullDescription && !test.definition
+    ? html`<p class="empty">No full description or definition yet.</p>` : ''}
 <h2>History</h2>
 <p class="muted">Newest run first. Expand a failed run to read its failure details.</p>
 <div class="table history-table">
