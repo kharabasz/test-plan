@@ -75,7 +75,7 @@ summary:hover, a.row:hover { background: #f3f6f9; }
 .crumbs { margin: 0 0 16px; color: var(--muted); }
 .plan { white-space: pre-wrap; border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px;
   background: var(--head); overflow-wrap: anywhere; }
-.definition-source { margin: 14px 0 6px; }
+.definition-source { margin: 0 0 6px; }
 .markdown { border: 1px solid var(--line); border-radius: 6px; padding: 4px 16px; overflow-wrap: anywhere; }
 .markdown h3 { font-size: 1.05rem; margin: 18px 0 6px; }
 .markdown h4, .markdown h5, .markdown h6 { font-size: 0.95rem; margin: 16px 0 4px; }
@@ -169,7 +169,7 @@ function planPage(summary) {
   return layout('Test plan', html`
 <h1>Test plan</h1>
 <p class="muted">Counts use only the latest result of each test. Deleted tests are not counted.
-Expand a group to see its sub groups and tests, and open a test to see its plan and history.</p>
+Expand a group to see its sub groups and tests, and open a test to see its definition and history.</p>
 <div class="table plan-table">
   <div class="row head">
     <span>Group / test</span><span class="num">Pass</span><span class="num">Fail</span>
@@ -201,6 +201,26 @@ function historyRow(result) {
   </details>`;
 }
 
+// The page title already shows the id and name, so a definition's own title that repeats the id is left out.
+function withoutOwnTitle(test) {
+  const lines = test.definition.split('\n');
+  const first = lines.findIndex((line) => line.trim() !== '');
+  const title = /^#\s+(.*)$/.exec(lines[first] ?? '');
+  if (!title || !title[1].startsWith(test.id)) return test.definition;
+  return lines.slice(first + 1).join('\n');
+}
+
+// One description of the test: the Markdown definition when there is one, else the plain full description.
+function definitionBlock(test) {
+  if (test.definition) {
+    return html`
+${test.definitionPath ? html`<p class="definition-source muted">From <code>${test.definitionPath}</code></p>` : ''}
+<div class="markdown">${new Raw(renderMarkdown(withoutOwnTitle(test)))}</div>`;
+  }
+  if (test.fullDescription) return html`<div class="plan">${test.fullDescription}</div>`;
+  return html`<p class="empty">No definition or full description yet.</p>`;
+}
+
 function testPage(test, groups, results) {
   const latest = results[0];
   const latestStatus = latest ? latest.status : null;
@@ -218,14 +238,8 @@ ${test.deleted ? html` <span class="badge deleted">DELETED</span>` : ''}</h1>
   <dt>Updated</dt><dd>${formatDateTime(test.updatedAt)}</dd>
   ${test.deleted ? html`<dt>Deleted</dt><dd>${formatDateTime(test.deletedAt)}</dd>` : ''}
 </dl>
-<h2>Plan</h2>
-${test.fullDescription ? html`<div class="plan">${test.fullDescription}</div>` : ''}
-${test.definition ? html`
-<p class="definition-source muted">Test case definition${test.definitionPath
-    ? html` from <code>${test.definitionPath}</code>` : ''}</p>
-<div class="markdown">${new Raw(renderMarkdown(test.definition))}</div>` : ''}
-${!test.fullDescription && !test.definition
-    ? html`<p class="empty">No full description or definition yet.</p>` : ''}
+<h2>Definition</h2>
+${definitionBlock(test)}
 <h2>History</h2>
 <p class="muted">Newest run first. Expand a failed run to read its failure details.</p>
 <div class="table history-table">

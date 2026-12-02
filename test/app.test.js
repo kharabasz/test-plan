@@ -201,8 +201,9 @@ test('a test carries a markdown definition that the page renders, escaped', asyn
   assert.equal(created.body.definitionPath, 'docs/test-cases/app/checkout/CO-9.md');
 
   const page = (await call('GET', '/tests/CO-9')).body;
-  assert.ok(page.includes('from <code>docs/test-cases/app/checkout/CO-9.md</code>'));
-  assert.ok(page.includes('<h3>CO-9: Guest checkout</h3>'));
+  assert.ok(page.includes('<h2>Definition</h2>'));
+  assert.ok(page.includes('From <code>docs/test-cases/app/checkout/CO-9.md</code>'));
+  assert.ok(!page.includes('<h3>CO-9: Guest checkout</h3>'), 'the title that repeats the page title is left out');
   assert.ok(page.includes('<h4>Steps</h4>'));
   assert.ok(page.includes('<th>Field</th>') && page.includes('<td>app</td>'));
   assert.match(page, /<ol>\s*<li>Add an item with <code>POST \/cart<\/code>\s*<ul>\s*<li>quantity <strong>2<\/strong><\/li>/);
@@ -216,7 +217,15 @@ test('a test carries a markdown definition that the page renders, escaped', asyn
   assert.equal(kept.body.definition, definition);
   const cleared = await call('PATCH', '/api/tests/CO-9', { definition: '', definitionPath: '' });
   assert.equal(cleared.body.definition, '');
-  assert.ok((await call('GET', '/tests/CO-9')).body.includes('No full description or definition yet.'));
+  assert.ok((await call('GET', '/tests/CO-9')).body.includes('No definition or full description yet.'));
+
+  // The full description is the fallback: it shows only while there is no definition.
+  await call('PATCH', '/api/tests/CO-9', { fullDescription: 'Plain text plan' });
+  assert.ok((await call('GET', '/tests/CO-9')).body.includes('<div class="plan">Plain text plan</div>'));
+  await call('PATCH', '/api/tests/CO-9', { definition: '# Another title\n\n## Steps\n\n1. Do it' });
+  const both = (await call('GET', '/tests/CO-9')).body;
+  assert.ok(!both.includes('Plain text plan'));
+  assert.ok(both.includes('<h3>Another title</h3>'), 'a title that does not repeat the id stays');
 });
 
 test('an older database gains the definition columns on open', async () => {
