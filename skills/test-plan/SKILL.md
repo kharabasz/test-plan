@@ -8,7 +8,7 @@ description: Work with the local test plan server, which holds test groups, test
 The test plan server keeps:
 
 - **Groups**: an id and a description. A top-level group can have sub groups; a sub group cannot have its own.
-- **Tests**: an id, a group, a short description (one line, shown in the summary) and a full description (the plan: steps, data, expected outcome).
+- **Tests**: an id, a group, a short description (one line, shown in the summary) and a full description (the plan: steps, data, expected outcome). A test can also carry a `definition`, the test case written as Markdown, and a `definitionPath` naming the file it came from; the test page shows it in the Definition section, in place of the full description.
 - **Results**: pass or fail, when the test ran, and an optional failure description. Results are append only.
 
 Counts use only the latest result of each test. Soft-deleted tests are not counted.
@@ -49,8 +49,8 @@ Harness code calls the REST API, not MCP. All bodies are JSON.
 | Method | Path | Body |
 |---|---|---|
 | POST | `/api/groups` | `{ id, description, parentId? }` |
-| POST | `/api/tests` | `{ id, groupId, shortDescription, fullDescription? }` |
-| PATCH | `/api/tests/{id}` | `{ shortDescription?, fullDescription? }` |
+| POST | `/api/tests` | `{ id, groupId, shortDescription, fullDescription?, definition?, definitionPath? }` |
+| PATCH | `/api/tests/{id}` | `{ shortDescription?, fullDescription?, definition?, definitionPath? }` |
 | DELETE | `/api/tests/{id}` | soft delete |
 | POST | `/api/tests/{id}/restore` | undo the soft delete |
 | POST | `/api/results` | `{ testId, runAt, status, failureDescription? }` |

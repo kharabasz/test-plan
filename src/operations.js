@@ -24,6 +24,10 @@ const description = (input, name, required = true) =>
   field(input, name, { required, max: DESCRIPTION_MAX });
 const longText = (input, name) =>
   field(input, name, { required: false, max: LONG_TEXT_MAX, allowEmpty: true });
+const path = (input, name) =>
+  field(input, name, { required: false, max: DESCRIPTION_MAX, allowEmpty: true });
+
+const EDITABLE = ['shortDescription', 'fullDescription', 'definition', 'definitionPath'];
 
 export function parseRunAt(value) {
   const invalid = () => new HttpError(
@@ -107,29 +111,36 @@ export function createOperations(store) {
       const groupId = id(input, 'groupId');
       const shortDescription = description(input, 'shortDescription');
       const fullDescription = longText(input, 'fullDescription');
+      const definition = longText(input, 'definition');
+      const definitionPath = path(input, 'definitionPath');
       if (store.getTest(testId)) throw new HttpError(409, `test '${testId}' already exists`);
       if (!store.getGroup(groupId)) throw new HttpError(400, `group '${groupId}' does not exist`);
-      return store.createTest({ id: testId, groupId, shortDescription, fullDescription });
+      return store.createTest({
+        id: testId, groupId, shortDescription, fullDescription, definition, definitionPath,
+      });
     },
 
     updateTest(input) {
       const testId = id(input, 'id');
       requireTest(testId);
       const unknown = Object.keys(input).filter(
-        (key) => !['id', 'shortDescription', 'fullDescription'].includes(key),
+        (key) => !EDITABLE.includes(key) && key !== 'id',
       );
       if (unknown.length > 0) {
         throw new HttpError(
           400,
-          `only shortDescription and fullDescription can be edited (got ${unknown.join(', ')})`,
+          `only ${EDITABLE.join(', ')} can be edited (got ${unknown.join(', ')})`,
         );
       }
       const shortDescription = description(input, 'shortDescription', false);
       const fullDescription = longText(input, 'fullDescription');
-      if (shortDescription === undefined && fullDescription === undefined) {
-        throw new HttpError(400, 'send shortDescription, fullDescription or both');
+      const definition = longText(input, 'definition');
+      const definitionPath = path(input, 'definitionPath');
+      const changes = { shortDescription, fullDescription, definition, definitionPath };
+      if (Object.values(changes).every((value) => value === undefined)) {
+        throw new HttpError(400, `send at least one of ${EDITABLE.join(', ')}`);
       }
-      return store.updateTestDescriptions(testId, { shortDescription, fullDescription });
+      return store.updateTestDescriptions(testId, changes);
     },
 
     deleteTest(input) {

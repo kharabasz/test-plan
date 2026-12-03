@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS tests (
   group_id TEXT NOT NULL REFERENCES test_groups(id),
   short_description TEXT NOT NULL,
   full_description TEXT NOT NULL DEFAULT '',
+  definition TEXT NOT NULL DEFAULT '',
+  definition_path TEXT NOT NULL DEFAULT '',
   deleted_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -51,5 +53,10 @@ export function openDatabase(path) {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(schema);
+  // Databases created before a column existed get it added here.
+  const columns = new Set(db.prepare('PRAGMA table_info(tests)').all().map((column) => column.name));
+  for (const column of ['definition', 'definition_path']) {
+    if (!columns.has(column)) db.exec(`ALTER TABLE tests ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+  }
   return db;
 }

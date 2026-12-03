@@ -12,6 +12,8 @@ const toTest = (row) => row && {
   groupId: row.group_id,
   shortDescription: row.short_description,
   fullDescription: row.full_description,
+  definition: row.definition,
+  definitionPath: row.definition_path,
   deleted: row.deleted_at !== null,
   deletedAt: row.deleted_at ?? null,
   createdAt: row.created_at,
@@ -56,11 +58,13 @@ export function createStore(db) {
         AND (:includeDeleted = 1 OR deleted_at IS NULL)
       ORDER BY id`),
     insertTest: db.prepare(`
-      INSERT INTO tests (id, group_id, short_description, full_description, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)`),
+      INSERT INTO tests (id, group_id, short_description, full_description, definition,
+        definition_path, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
     updateTest: db.prepare(`
       UPDATE tests
-      SET short_description = ?, full_description = ?, updated_at = ?
+      SET short_description = ?, full_description = ?, definition = ?, definition_path = ?,
+        updated_at = ?
       WHERE id = ?`),
     setDeleted: db.prepare('UPDATE tests SET deleted_at = ?, updated_at = ? WHERE id = ?'),
     insertResult: db.prepare(`
@@ -104,17 +108,21 @@ export function createStore(db) {
     listTests: ({ groupId = null, includeDeleted = false } = {}) =>
       sql.tests.all({ groupId, includeDeleted: includeDeleted ? 1 : 0 }).map(toTest),
 
-    createTest({ id, groupId, shortDescription, fullDescription }) {
+    createTest({ id, groupId, shortDescription, fullDescription, definition, definitionPath }) {
       const at = now();
-      sql.insertTest.run(id, groupId, shortDescription, fullDescription ?? '', at, at);
+      sql.insertTest.run(
+        id, groupId, shortDescription, fullDescription ?? '', definition ?? '', definitionPath ?? '', at, at,
+      );
       return toTest(sql.testById.get(id));
     },
 
-    updateTestDescriptions(id, { shortDescription, fullDescription }) {
+    updateTestDescriptions(id, { shortDescription, fullDescription, definition, definitionPath }) {
       const current = sql.testById.get(id);
       sql.updateTest.run(
         shortDescription ?? current.short_description,
         fullDescription ?? current.full_description,
+        definition ?? current.definition,
+        definitionPath ?? current.definition_path,
         now(),
         id,
       );

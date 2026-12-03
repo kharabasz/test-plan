@@ -171,3 +171,81 @@ test('api reports unknown routes as json', async () => {
   assert.ok(res.body.error);
   assert.equal((await call('GET', '/api/health')).body.ok, true);
 });
+
+test('a test carries a markdown definition that the page renders, escaped', async () => {
+  const definition = [
+    '# CO-9: Guest checkout',
+    '',
+    '| Field | Value |',
+    '|---|---|',
+    '| Suite | app |',
+    '',
+    '## Steps',
+    '',
+    '1. Add an item with `POST /cart`',
+    '   - quantity **2**',
+    '2. Check out as a guest <script>alert(1)</script>',
+    '',
+    '```',
+    'curl <host>/orders',
+    '```',
+    '',
+    'See [the spec](docs/spec.md) and [bad](javascript:alert(1)).',
+  ].join('\n');
+  const created = await post('/api/tests', {
+    id: 'CO-9', groupId: 'checkout', shortDescription: 'Guest checkout',
+    definition, definitionPath: 'docs/test-cases/app/checkout/CO-9.md',
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.definition, definition);
+  assert.equal(created.body.definitionPath, 'docs/test-cases/app/checkout/CO-9.md');
+
+  const page = (await call('GET', '/tests/CO-9')).body;
+  assert.ok(page.includes('<h2>Definition</h2>'));
+  assert.ok(page.includes('From <code>docs/test-cases/app/checkout/CO-9.md</code>'));
+  assert.ok(!page.includes('<h3>CO-9: Guest checkout</h3>'), 'the title that repeats the page title is left out');
+  assert.ok(page.includes('<h4>Steps</h4>'));
+  assert.ok(page.includes('<th>Field</th>') && page.includes('<td>app</td>'));
+  assert.match(page, /<ol>\s*<li>Add an item with <code>POST \/cart<\/code>\s*<ul>\s*<li>quantity <strong>2<\/strong><\/li>/);
+  assert.ok(page.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(!/<script/i.test(page));
+  assert.ok(page.includes('<pre><code>curl &lt;host&gt;/orders</code></pre>'));
+  assert.ok(page.includes('<a href="docs/spec.md">the spec</a>'));
+  assert.ok(!page.includes('href="javascript:'));
+
+  const kept = await call('PATCH', '/api/tests/CO-9', { shortDescription: 'Guest checkout, card' });
+  assert.equal(kept.body.definition, definition);
+  const cleared = await call('PATCH', '/api/tests/CO-9', { definition: '', definitionPath: '' });
+  assert.equal(cleared.body.definition, '');
+  assert.ok((await call('GET', '/tests/CO-9')).body.includes('No definition or full description yet.'));
+
+  // The full description is the fallback: it shows only while there is no definition.
+  await call('PATCH', '/api/tests/CO-9', { fullDescription: 'Plain text plan' });
+  assert.ok((await call('GET', '/tests/CO-9')).body.includes('<div class="plan">Plain text plan</div>'));
+  await call('PATCH', '/api/tests/CO-9', { definition: '# Another title\n\n## Steps\n\n1. Do it' });
+  const both = (await call('GET', '/tests/CO-9')).body;
+  assert.ok(!both.includes('Plain text plan'));
+  assert.ok(both.includes('<h3>Another title</h3>'), 'a title that does not repeat the id stays');
+});
+
+test('an older database gains the definition columns on open', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'test-plan-'));
+  const file = join(dir, 'old.db');
+  const old = new DatabaseSync(file);
+  old.exec(`
+    CREATE TABLE test_groups (id TEXT PRIMARY KEY, description TEXT NOT NULL, parent_id TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE tests (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, short_description TEXT NOT NULL,
+      full_description TEXT NOT NULL DEFAULT '', deleted_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    INSERT INTO test_groups (id, description, created_at) VALUES ('g', 'g', 'now');
+    INSERT INTO tests (id, group_id, short_description, created_at, updated_at) VALUES ('t', 'g', 't', 'now', 'now');`);
+  old.close();
+  const db = openDatabase(file);
+  const row = db.prepare('SELECT definition, definition_path FROM tests WHERE id = ?').get('t');
+  assert.deepEqual({ ...row }, { definition: '', definition_path: '' });
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
