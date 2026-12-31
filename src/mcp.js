@@ -58,6 +58,14 @@ const TOOLS = [
     run: (ops, args) => ops.createGroup(args),
   },
   {
+    name: 'delete_group',
+    title: 'Delete an empty test group',
+    description: 'Delete a group that has no tests and no sub groups left. Deleted tests may still belong to it; restoring one brings its group back.',
+    inputSchema: object({ id: idSchema('Group id.') }, ['id']),
+    annotations: TOGGLE,
+    run: (ops, args) => ops.deleteGroup(args),
+  },
+  {
     name: 'list_tests',
     title: 'List tests',
     description: 'Tests in the plan, optionally only those directly in one group. Deleted tests are left out unless includeDeleted is true.',
@@ -83,6 +91,7 @@ const TOOLS = [
     inputSchema: object({
       id: idSchema('Test id, for example "PAY-001".'),
       groupId: idSchema('Group the test belongs to. It must exist.'),
+      slug: { type: 'string', maxLength: 500, description: 'Readable name of what the test checks, for example "checkout/payment/declined-card-is-refused". Shown before the short description; the part that repeats the group id is left out. Send an empty string to clear it.' },
       shortDescription: { type: 'string', minLength: 1, maxLength: 500, description: 'One-line name shown in the summary.' },
       fullDescription: { type: 'string', maxLength: 200000, description: 'The test plan. Plain text; line breaks are kept.' },
       definition: { type: 'string', maxLength: 200000, description: 'The test case definition as Markdown, shown rendered in the Definition section of the test page, in place of fullDescription. Send an empty string to clear it.' },
@@ -93,10 +102,12 @@ const TOOLS = [
   },
   {
     name: 'update_test',
-    title: 'Edit test descriptions',
-    description: 'Change the short description, the full description, the Markdown definition or its path. Only these fields can be edited; fields left out keep their value.',
+    title: 'Edit a test',
+    description: 'Move a test to another group, or change its slug, the short description, the full description, the Markdown definition or its path. Only these fields can be edited; fields left out keep their value.',
     inputSchema: object({
       id: idSchema('Test id.'),
+      groupId: idSchema('Group to move the test to. It must exist. The history moves with the test.'),
+      slug: { type: 'string', maxLength: 500, description: 'Readable name of what the test checks, for example "checkout/payment/declined-card-is-refused". Shown before the short description; the part that repeats the group id is left out. Send an empty string to clear it.' },
       shortDescription: { type: 'string', minLength: 1, maxLength: 500 },
       fullDescription: { type: 'string', maxLength: 200000 },
       definition: { type: 'string', maxLength: 200000, description: 'The test case definition as Markdown, shown rendered in the Definition section of the test page, in place of fullDescription. Send an empty string to clear it.' },
@@ -154,7 +165,7 @@ const TOOLS = [
 const TOOLS_BY_NAME = new Map(TOOLS.map((tool) => [tool.name, tool]));
 const TOOL_LIST = TOOLS.map(({ run, ...tool }) => tool);
 
-const instructions = (baseUrl) => `Test plan keeps test groups (one level of sub groups), tests (an id, a short description and a full description that holds the plan) and append-only pass/fail results.
+const instructions = (baseUrl) => `Test plan keeps test groups (one level of sub groups), tests (an id, an optional readable slug, a short description and a full description that holds the plan) and append-only pass/fail results.
 Counts use only each test's latest result; deleted tests are not counted.
 Start with get_summary or get_failing_tests. Create a group before its tests and a test before its results; create_group and create_test fail when the id exists, which means it is already there.
 People read the plan at ${baseUrl}/ and each test at ${baseUrl}/tests/<id>; link those pages when you report back.`;

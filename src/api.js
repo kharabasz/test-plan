@@ -15,6 +15,8 @@ export function apiRoutes(ops) {
 
     ['GET', /^\/api\/groups\/(?<id>[^/]+)$/, ({ params }) => ok(ops.getGroup(params))],
 
+    ['DELETE', /^\/api\/groups\/(?<id>[^/]+)$/, ({ params }) => ok(ops.deleteGroup(params))],
+
     ['GET', /^\/api\/tests$/, ({ query }) => ok(ops.listTests({
       groupId: query.get('groupId') || undefined,
       includeDeleted: query.get('includeDeleted') === 'true',

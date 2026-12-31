@@ -27,7 +27,7 @@ const longText = (input, name) =>
 const path = (input, name) =>
   field(input, name, { required: false, max: DESCRIPTION_MAX, allowEmpty: true });
 
-const EDITABLE = ['shortDescription', 'fullDescription', 'definition', 'definitionPath'];
+const EDITABLE = ['groupId', 'slug', 'shortDescription', 'fullDescription', 'definition', 'definitionPath'];
 
 export function parseRunAt(value) {
   const invalid = () => new HttpError(
@@ -96,6 +96,20 @@ export function createOperations(store) {
       return store.createGroup({ id: groupId, description: groupDescription, parentId });
     },
 
+    deleteGroup(input) {
+      const groupId = id(input, 'id');
+      const group = store.getGroup(groupId);
+      if (!group) throw new HttpError(404, `group '${groupId}' does not exist`);
+      const { tests, subgroups } = store.groupContents(groupId);
+      if (tests > 0 || subgroups > 0) {
+        throw new HttpError(
+          409,
+          `group '${groupId}' still has ${tests} tests and ${subgroups} sub groups; only an empty group can be deleted`,
+        );
+      }
+      return store.deleteGroup(groupId);
+    },
+
     listTests(input) {
       const groupId = id(input, 'groupId', false);
       return store.listTests({ groupId: groupId ?? null, includeDeleted: input.includeDeleted === true });
@@ -109,6 +123,7 @@ export function createOperations(store) {
     createTest(input) {
       const testId = id(input, 'id');
       const groupId = id(input, 'groupId');
+      const slug = path(input, 'slug');
       const shortDescription = description(input, 'shortDescription');
       const fullDescription = longText(input, 'fullDescription');
       const definition = longText(input, 'definition');
@@ -116,7 +131,7 @@ export function createOperations(store) {
       if (store.getTest(testId)) throw new HttpError(409, `test '${testId}' already exists`);
       if (!store.getGroup(groupId)) throw new HttpError(400, `group '${groupId}' does not exist`);
       return store.createTest({
-        id: testId, groupId, shortDescription, fullDescription, definition, definitionPath,
+        id: testId, groupId, slug, shortDescription, fullDescription, definition, definitionPath,
       });
     },
 
@@ -132,15 +147,22 @@ export function createOperations(store) {
           `only ${EDITABLE.join(', ')} can be edited (got ${unknown.join(', ')})`,
         );
       }
+      const groupId = id(input, 'groupId', false);
+      const slug = path(input, 'slug');
       const shortDescription = description(input, 'shortDescription', false);
       const fullDescription = longText(input, 'fullDescription');
       const definition = longText(input, 'definition');
       const definitionPath = path(input, 'definitionPath');
-      const changes = { shortDescription, fullDescription, definition, definitionPath };
+      const changes = {
+        groupId, slug, shortDescription, fullDescription, definition, definitionPath,
+      };
       if (Object.values(changes).every((value) => value === undefined)) {
         throw new HttpError(400, `send at least one of ${EDITABLE.join(', ')}`);
       }
-      return store.updateTestDescriptions(testId, changes);
+      if (groupId !== undefined && !store.getGroup(groupId)) {
+        throw new HttpError(400, `group '${groupId}' does not exist`);
+      }
+      return store.updateTest(testId, changes);
     },
 
     deleteTest(input) {
@@ -151,7 +173,8 @@ export function createOperations(store) {
 
     restoreTest(input) {
       const testId = id(input, 'id');
-      requireTest(testId);
+      const test = requireTest(testId);
+      store.restoreGroups(test.groupId);
       return store.setTestDeleted(testId, false);
     },
 

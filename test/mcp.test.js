@@ -58,8 +58,8 @@ test('tools/list exposes every tool with an object input schema', async () => {
   const { body } = await rpc('tools/list');
   const names = body.result.tools.map((t) => t.name);
   assert.deepEqual(names.sort(), [
-    'create_group', 'create_test', 'delete_test', 'get_failing_tests', 'get_summary', 'get_test',
-    'list_groups', 'list_results', 'list_tests', 'report_result', 'restore_test', 'update_test',
+    'create_group', 'create_test', 'delete_group', 'delete_test', 'get_failing_tests', 'get_summary',
+    'get_test', 'list_groups', 'list_results', 'list_tests', 'report_result', 'restore_test', 'update_test',
   ]);
   for (const t of body.result.tools) {
     assert.equal(t.inputSchema.type, 'object');

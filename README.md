@@ -58,7 +58,7 @@ claude mcp add --transport http test-plan http://localhost:3000/mcp
 |---|---|
 | `get_summary` | Counts for the plan, each group, sub group and test, using each test's latest result |
 | `get_failing_tests` | Tests whose latest result failed, with the failure text and page link |
-| `list_groups`, `create_group` | Read and add groups |
+| `list_groups`, `create_group`, `delete_group` | Read and add groups, and delete empty ones |
 | `list_tests`, `get_test`, `create_test`, `update_test` | Read, add and edit tests |
 | `delete_test`, `restore_test` | Soft delete a test and undo it |
 | `list_results` | A test's history, newest first |
@@ -68,8 +68,8 @@ The endpoint is stateless, answers with JSON (no SSE stream), and refuses reques
 
 ## Model
 
-- **Test group**: `id`, `description`, optional `parentId`. A group with a parent is a sub group, and a sub group cannot have sub groups of its own.
-- **Test**: `id`, `groupId`, `shortDescription`, `fullDescription` (the plan as plain text), and optionally `definition` (the test case as Markdown, shown instead of `fullDescription` when present) with `definitionPath` (where that file lives in the source repository). Tests can be soft deleted and restored. Deleted tests are left out of the counts but their pages and history stay.
+- **Test group**: `id`, `description`, optional `parentId`. A group with a parent is a sub group, and a sub group cannot have sub groups of its own. A group without tests and sub groups can be deleted. Deleted tests don't count as tests here; restoring one brings its group back.
+- **Test**: `id`, `groupId`, `slug` (optional, a readable name of what the test checks, such as `checkout/payment/declined-card-is-refused`), `shortDescription`, `fullDescription` (the plan as plain text), and optionally `definition` (the test case as Markdown, shown instead of `fullDescription` when present) with `definitionPath` (where that file lives in the source repository). Tests can be soft deleted and restored. Deleted tests are left out of the counts but their pages and history stay.
 - **Test result**: `testId`, `runAt`, `status` (`pass` or `fail`), optional `failureDescription`. Results are append only; nothing can change them and the database refuses updates and deletes.
 
 `runAt` is an ISO 8601 date-time with an offset, such as `2026-11-16T09:30:00+01:00` or `2026-11-16T08:30:00Z`. It is stored and shown as sent. The latest result of a test is the one with the latest instant; on a tie, the one reported last wins.
@@ -86,10 +86,11 @@ All bodies are JSON. Errors come back as `{ "error": "..." }` with a 4xx status.
 | GET | `/api/groups` | | all groups |
 | POST | `/api/groups` | `{ id, description, parentId? }` | 201 group; 409 if the id exists; 400 if the parent is missing or is itself a sub group |
 | GET | `/api/groups/{id}` | | group |
+| DELETE | `/api/groups/{id}` | | deletes an empty group; 409 if it still has tests or sub groups |
 | GET | `/api/tests?groupId=&includeDeleted=true` | | tests, deleted ones only with `includeDeleted=true` |
-| POST | `/api/tests` | `{ id, groupId, shortDescription, fullDescription?, definition?, definitionPath? }` | 201 test; 409 if the id exists |
+| POST | `/api/tests` | `{ id, groupId, slug?, shortDescription, fullDescription?, definition?, definitionPath? }` | 201 test; 409 if the id exists |
 | GET | `/api/tests/{id}` | | test with `latestResult` |
-| PATCH | `/api/tests/{id}` | `{ shortDescription?, fullDescription?, definition?, definitionPath? }` | updated test; fields left out keep their value, an empty string clears one |
+| PATCH | `/api/tests/{id}` | `{ groupId?, slug?, shortDescription?, fullDescription?, definition?, definitionPath? }` | updated test; a new `groupId` moves the test with its history; fields left out keep their value, an empty string clears one |
 | DELETE | `/api/tests/{id}` | | soft deletes, returns the test |
 | POST | `/api/tests/{id}/restore` | | undeletes, returns the test |
 | GET | `/api/tests/{id}/results?limit=` | | results, newest first |
@@ -113,7 +114,7 @@ curl -s -X POST localhost:3000/api/results -H 'content-type: application/json' -
 
 ## Pages
 
-- `/` lists the top-level groups with pass, fail and not-run counts. Expand a group to see its sub groups and tests, and a sub group to see its tests.
+- `/` lists the top-level groups with pass, fail and not-run counts. Expand a group to see its sub groups and tests, and a sub group to see its tests. A test with a slug shows the slug first, without the part that repeats the group id, then its short description and id.
 - `/tests/{id}` shows a test's definition and history, newest first. The Definition section shows the `definition` rendered from Markdown, with its `definitionPath`. A test without one shows its `fullDescription` as plain text instead, so the two are never shown together. A definition's first heading is left out when it repeats the test id, because the page title already shows it. The renderer escapes everything, so HTML in a definition shows as text. Expand a failed run to read the failure description.
 
 ## Development
