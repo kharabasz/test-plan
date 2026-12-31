@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS test_groups (
   id TEXT PRIMARY KEY,
   description TEXT NOT NULL,
   parent_id TEXT REFERENCES test_groups(id),
+  deleted_at TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -17,6 +18,7 @@ CREATE TABLE IF NOT EXISTS tests (
   full_description TEXT NOT NULL DEFAULT '',
   definition TEXT NOT NULL DEFAULT '',
   definition_path TEXT NOT NULL DEFAULT '',
+  slug TEXT NOT NULL DEFAULT '',
   deleted_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -54,9 +56,14 @@ export function openDatabase(path) {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(schema);
   // Databases created before a column existed get it added here.
-  const columns = new Set(db.prepare('PRAGMA table_info(tests)').all().map((column) => column.name));
-  for (const column of ['definition', 'definition_path']) {
-    if (!columns.has(column)) db.exec(`ALTER TABLE tests ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+  const columnsOf = (table) =>
+    new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name));
+  const testColumns = columnsOf('tests');
+  for (const column of ['definition', 'definition_path', 'slug']) {
+    if (!testColumns.has(column)) db.exec(`ALTER TABLE tests ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!columnsOf('test_groups').has('deleted_at')) {
+    db.exec('ALTER TABLE test_groups ADD COLUMN deleted_at TEXT');
   }
   return db;
 }

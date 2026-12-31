@@ -25,6 +25,9 @@ function html(strings, ...values) {
   return new Raw(out);
 }
 
+const withoutPrefix = (value, prefix) =>
+  (prefix && value.startsWith(`${prefix}/`) ? value.slice(prefix.length + 1) : value);
+
 const testHref = (testId) => `/tests/${encodeURIComponent(testId)}`;
 
 const formatDateTime = (value) =>
@@ -55,6 +58,9 @@ code { font: 0.9em ui-monospace, SFMono-Regular, Consolas, monospace; background
 .num.pass:not(.zero) { color: var(--pass); font-weight: 600; }
 .num.fail:not(.zero) { color: var(--fail); font-weight: 600; }
 .name { min-width: 0; overflow-wrap: anywhere; }
+.behaviour { font-weight: 600; }
+.about { display: block; font-size: 0.87rem; color: var(--muted); }
+.about code { white-space: nowrap; }
 summary { cursor: pointer; list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary .name::before { content: "\\25B8"; display: inline-block; width: 1.1em; color: var(--muted); }
@@ -134,14 +140,20 @@ const STATUS_COLUMN = { pass: 0, fail: 1, null: 2 };
 const STATUS_LABEL = { pass: 'PASS', fail: 'FAIL', null: 'NOT RUN' };
 const STATUS_CLASS = { pass: 'pass', fail: 'fail', null: 'not-run' };
 
-function testRow(test, depth) {
+function testName(test, groupId) {
+  if (!test.slug) return html`<code>${test.id}</code> ${test.shortDescription}`;
+  return html`<span class="behaviour">${withoutPrefix(test.slug, groupId)}</span>
+      <span class="about">${test.shortDescription} <code>${test.id}</code></span>`;
+}
+
+function testRow(test, depth, groupId) {
   const column = STATUS_COLUMN[test.status];
   const cells = [0, 1, 2].map((i) => (i === column
     ? html`<span class="cell-badge"><span class="badge ${STATUS_CLASS[test.status]}">${STATUS_LABEL[test.status]}</span></span>`
     : html`<span></span>`));
   return html`
   <a class="row test-row indent-${depth}" href="${testHref(test.id)}">
-    <span class="name"><code>${test.id}</code> ${test.shortDescription}</span>
+    <span class="name">${testName(test, groupId)}</span>
     ${cells}
     <span class="last-run muted">${formatDateTime(test.lastRun?.runAt)}</span>
   </a>`;
@@ -150,12 +162,12 @@ function testRow(test, depth) {
 function groupBlock(group, depth) {
   const children = [
     ...group.subgroups.map((sub) => groupBlock(sub, depth + 1)),
-    ...group.tests.map((test) => testRow(test, depth + 1)),
+    ...group.tests.map((test) => testRow(test, depth + 1, group.id)),
   ];
   return html`
   <details class="group-${depth}">
     <summary class="row ${depth > 0 ? `indent-${depth}` : ''}">
-      <span class="name"><code>${group.id}</code> ${group.description}</span>
+      <span class="name"><code>${withoutPrefix(group.id, group.parentId)}</code> ${group.description}</span>
       ${countCells(group.counts, group.lastRun)}
     </summary>
     ${children.length > 0
@@ -224,15 +236,18 @@ ${test.definitionPath ? html`<p class="definition-source muted">From <code>${tes
 function testPage(test, groups, results) {
   const latest = results[0];
   const latestStatus = latest ? latest.status : null;
-  return layout(`${test.id} · Test plan`, html`
+  const behaviour = withoutPrefix(test.slug, test.groupId);
+  return layout(`${behaviour || test.id} · Test plan`, html`
 <p class="crumbs"><a href="/">Test plan</a>
 ${groups.map((g) => html` › <code>${g.id}</code> ${g.description}`)}</p>
-<h1><code>${test.id}</code> ${test.shortDescription}
+<h1>${behaviour || html`<code>${test.id}</code> ${test.shortDescription}`}
 ${test.deleted ? html` <span class="badge deleted">DELETED</span>` : ''}</h1>
+${behaviour ? html`<p class="muted">${test.shortDescription} <code>${test.id}</code></p>` : ''}
 <dl class="facts">
   <dt>Latest status</dt>
   <dd><span class="badge ${STATUS_CLASS[latestStatus]}">${STATUS_LABEL[latestStatus]}</span>
     ${latest ? html`<span class="muted">at ${formatDateTime(latest.runAt)}</span>` : ''}</dd>
+  ${test.slug ? html`<dt>Slug</dt><dd><code>${test.slug}</code></dd>` : ''}
   <dt>Results</dt><dd>${results.length}</dd>
   <dt>Created</dt><dd>${formatDateTime(test.createdAt)}</dd>
   <dt>Updated</dt><dd>${formatDateTime(test.updatedAt)}</dd>
@@ -267,10 +282,10 @@ export function pageRoutes(store) {
       const test = store.getTest(params.testId);
       if (!test) throw new HttpError(404, `Test '${params.testId}' does not exist.`);
       const groups = [];
-      let group = store.getGroup(test.groupId);
+      let group = store.getGroupEvenIfDeleted(test.groupId);
       while (group) {
         groups.unshift(group);
-        group = group.parentId ? store.getGroup(group.parentId) : null;
+        group = group.parentId ? store.getGroupEvenIfDeleted(group.parentId) : null;
       }
       return { status: 200, html: testPage(test, groups, store.listResults(test.id)) };
     }],

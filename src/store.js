@@ -10,6 +10,7 @@ const toGroup = (row) => row && {
 const toTest = (row) => row && {
   id: row.id,
   groupId: row.group_id,
+  slug: row.slug,
   shortDescription: row.short_description,
   fullDescription: row.full_description,
   definition: row.definition,
@@ -47,10 +48,19 @@ function laterRun(a, b) {
 export function createStore(db) {
   const sql = {
     groupById: db.prepare('SELECT * FROM test_groups WHERE id = ?'),
-    groups: db.prepare('SELECT * FROM test_groups ORDER BY id'),
+    activeGroupById: db.prepare('SELECT * FROM test_groups WHERE id = ? AND deleted_at IS NULL'),
+    groups: db.prepare('SELECT * FROM test_groups WHERE deleted_at IS NULL ORDER BY id'),
     insertGroup: db.prepare(
       'INSERT INTO test_groups (id, description, parent_id, created_at) VALUES (?, ?, ?, ?)',
     ),
+    reuseGroup: db.prepare(
+      'UPDATE test_groups SET description = ?, parent_id = ?, deleted_at = NULL WHERE id = ?',
+    ),
+    setGroupDeleted: db.prepare('UPDATE test_groups SET deleted_at = ? WHERE id = ?'),
+    activeGroupContents: db.prepare(`
+      SELECT
+        (SELECT COUNT(*) FROM tests WHERE group_id = :id AND deleted_at IS NULL) AS tests,
+        (SELECT COUNT(*) FROM test_groups WHERE parent_id = :id AND deleted_at IS NULL) AS subgroups`),
     testById: db.prepare('SELECT * FROM tests WHERE id = ?'),
     tests: db.prepare(`
       SELECT * FROM tests
@@ -58,12 +68,12 @@ export function createStore(db) {
         AND (:includeDeleted = 1 OR deleted_at IS NULL)
       ORDER BY id`),
     insertTest: db.prepare(`
-      INSERT INTO tests (id, group_id, short_description, full_description, definition,
+      INSERT INTO tests (id, group_id, slug, short_description, full_description, definition,
         definition_path, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     updateTest: db.prepare(`
       UPDATE tests
-      SET short_description = ?, full_description = ?, definition = ?, definition_path = ?,
+      SET group_id = ?, slug = ?, short_description = ?, full_description = ?, definition = ?, definition_path = ?,
         updated_at = ?
       WHERE id = ?`),
     setDeleted: db.prepare('UPDATE tests SET deleted_at = ?, updated_at = ? WHERE id = ?'),
@@ -81,7 +91,7 @@ export function createStore(db) {
       SELECT * FROM test_results WHERE test_id = ?
       ORDER BY run_at_utc DESC, id DESC LIMIT 1`),
     latestPerActiveTest: db.prepare(`
-      SELECT t.id, t.group_id, t.short_description,
+      SELECT t.id, t.group_id, t.slug, t.short_description,
              r.status, r.run_at, r.run_at_utc, r.failure_description
       FROM tests t
       LEFT JOIN test_results r ON r.id = (
@@ -90,17 +100,35 @@ export function createStore(db) {
         ORDER BY r2.run_at_utc DESC, r2.id DESC
         LIMIT 1)
       WHERE t.deleted_at IS NULL
-      ORDER BY t.id`),
+      ORDER BY t.slug, t.id`),
   };
 
   return {
-    getGroup: (id) => toGroup(sql.groupById.get(id)),
+    getGroup: (id) => toGroup(sql.activeGroupById.get(id)),
+
+    getGroupEvenIfDeleted: (id) => toGroup(sql.groupById.get(id)),
 
     listGroups: () => sql.groups.all().map(toGroup),
 
     createGroup({ id, description, parentId }) {
-      sql.insertGroup.run(id, description, parentId ?? null, now());
+      if (sql.groupById.get(id)) sql.reuseGroup.run(description, parentId ?? null, id);
+      else sql.insertGroup.run(id, description, parentId ?? null, now());
       return toGroup(sql.groupById.get(id));
+    },
+
+    groupContents: (id) => ({ ...sql.activeGroupContents.get({ id }) }),
+
+    deleteGroup(id) {
+      sql.setGroupDeleted.run(now(), id);
+      return toGroup(sql.groupById.get(id));
+    },
+
+    restoreGroups(id) {
+      let group = sql.groupById.get(id);
+      while (group) {
+        if (group.deleted_at !== null) sql.setGroupDeleted.run(null, group.id);
+        group = group.parent_id ? sql.groupById.get(group.parent_id) : null;
+      }
     },
 
     getTest: (id) => toTest(sql.testById.get(id)),
@@ -108,17 +136,24 @@ export function createStore(db) {
     listTests: ({ groupId = null, includeDeleted = false } = {}) =>
       sql.tests.all({ groupId, includeDeleted: includeDeleted ? 1 : 0 }).map(toTest),
 
-    createTest({ id, groupId, shortDescription, fullDescription, definition, definitionPath }) {
+    createTest({
+      id, groupId, slug, shortDescription, fullDescription, definition, definitionPath,
+    }) {
       const at = now();
       sql.insertTest.run(
-        id, groupId, shortDescription, fullDescription ?? '', definition ?? '', definitionPath ?? '', at, at,
+        id, groupId, slug ?? '', shortDescription, fullDescription ?? '', definition ?? '',
+        definitionPath ?? '', at, at,
       );
       return toTest(sql.testById.get(id));
     },
 
-    updateTestDescriptions(id, { shortDescription, fullDescription, definition, definitionPath }) {
+    updateTest(id, {
+      groupId, slug, shortDescription, fullDescription, definition, definitionPath,
+    }) {
       const current = sql.testById.get(id);
       sql.updateTest.run(
+        groupId ?? current.group_id,
+        slug ?? current.slug,
         shortDescription ?? current.short_description,
         fullDescription ?? current.full_description,
         definition ?? current.definition,
@@ -155,6 +190,7 @@ export function createStore(db) {
       .map((row) => ({
         id: row.id,
         groupId: row.group_id,
+        slug: row.slug,
         shortDescription: row.short_description,
         runAt: row.run_at,
         failureDescription: row.failure_description ?? null,
@@ -172,6 +208,7 @@ export function createStore(db) {
         const lastRun = row.status ? { runAt: row.run_at, runAtUtc: row.run_at_utc } : null;
         nodes.get(row.group_id).tests.push({
           id: row.id,
+          slug: row.slug,
           shortDescription: row.short_description,
           status: row.status ?? null,
           lastRun,

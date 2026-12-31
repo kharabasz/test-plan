@@ -7,8 +7,8 @@ description: Work with the local test plan server, which holds test groups, test
 
 The test plan server keeps:
 
-- **Groups**: an id and a description. A top-level group can have sub groups; a sub group cannot have its own.
-- **Tests**: an id, a group, a short description (one line, shown in the summary) and a full description (the plan: steps, data, expected outcome). A test can also carry a `definition`, the test case written as Markdown, and a `definitionPath` naming the file it came from; the test page shows it in the Definition section, in place of the full description.
+- **Groups**: an id and a description. A top-level group can have sub groups; a sub group cannot have its own. An empty group can be deleted.
+- **Tests**: an id, a group, an optional `slug` (a readable name of what the test checks, shown first), a short description (one line, shown in the summary) and a full description (the plan: steps, data, expected outcome). A test can also carry a `definition`, the test case written as Markdown, and a `definitionPath` naming the file it came from; the test page shows it in the Definition section, in place of the full description.
 - **Results**: pass or fail, when the test ran, and an optional failure description. Results are append only.
 
 Counts use only the latest result of each test. Soft-deleted tests are not counted.
@@ -34,7 +34,7 @@ Ask the user before starting a container. If one named `test-plan` already exist
 - `get_summary`: counts for the whole plan, every group, sub group and test. Start here.
 - `get_failing_tests`: tests whose latest result failed, with the failure text and page link.
 - `list_groups`, `list_tests`, `get_test`, `list_results`: read the plan and a test's history.
-- `create_group`, `create_test`, `update_test`: build and edit the plan. Create a group before its tests. An "already exists" error means it is there; carry on.
+- `create_group`, `create_test`, `update_test`, `delete_group`: build and edit the plan. `update_test` can also move a test to another group. Create a group before its tests. An "already exists" error means it is there; carry on.
 - `delete_test`, `restore_test`: soft delete and undo.
 - `report_result`: append a pass or fail. `runAt` defaults to now.
 
@@ -49,8 +49,9 @@ Harness code calls the REST API, not MCP. All bodies are JSON.
 | Method | Path | Body |
 |---|---|---|
 | POST | `/api/groups` | `{ id, description, parentId? }` |
-| POST | `/api/tests` | `{ id, groupId, shortDescription, fullDescription?, definition?, definitionPath? }` |
-| PATCH | `/api/tests/{id}` | `{ shortDescription?, fullDescription?, definition?, definitionPath? }` |
+| DELETE | `/api/groups/{id}` | deletes an empty group |
+| POST | `/api/tests` | `{ id, groupId, slug?, shortDescription, fullDescription?, definition?, definitionPath? }` |
+| PATCH | `/api/tests/{id}` | `{ groupId?, slug?, shortDescription?, fullDescription?, definition?, definitionPath? }` |
 | DELETE | `/api/tests/{id}` | soft delete |
 | POST | `/api/tests/{id}/restore` | undo the soft delete |
 | POST | `/api/results` | `{ testId, runAt, status, failureDescription? }` |

@@ -60,7 +60,8 @@ test('tests can be created, edited, soft deleted and restored', async () => {
   assert.equal(edited.body.shortDescription, 'Card payment');
   assert.equal(edited.body.fullDescription, '1. Add item\n2. Pay by card');
 
-  assert.equal((await call('PATCH', '/api/tests/PAY-1', { groupId: 'checkout' })).status, 400);
+  assert.equal((await call('PATCH', '/api/tests/PAY-1', { groupId: 'missing' })).status, 400);
+  assert.equal((await call('PATCH', '/api/tests/PAY-1', { createdAt: 'x' })).status, 400);
   assert.equal((await call('PATCH', '/api/tests/PAY-1', {})).status, 400);
 
   const deleted = await call('DELETE', '/api/tests/PAY-1');
@@ -228,7 +229,73 @@ test('a test carries a markdown definition that the page renders, escaped', asyn
   assert.ok(both.includes('<h3>Another title</h3>'), 'a title that does not repeat the id stays');
 });
 
-test('an older database gains the definition columns on open', async () => {
+test('a test shows its slug without the part that repeats its group', async () => {
+  await post('/api/groups', { id: 'shop', description: 'Shop' });
+  await post('/api/groups', { id: 'shop/cards', description: 'Card payments', parentId: 'shop' });
+  const slug = 'shop/cards/declined-card-is-refused';
+  const created = await post('/api/tests', {
+    id: 'SL-1', groupId: 'shop/cards', slug, shortDescription: 'Declined <card>',
+  });
+  assert.equal(created.body.slug, slug);
+
+  const home = (await call('GET', '/')).body;
+  assert.ok(home.includes('<span class="behaviour">declined-card-is-refused</span>'));
+  assert.ok(home.includes('Declined &lt;card&gt; <code>SL-1</code>'));
+  assert.ok(home.includes('<code>cards</code> Card payments'));
+
+  const page = (await call('GET', '/tests/SL-1')).body;
+  assert.match(page, /<h1>declined-card-is-refused/);
+  assert.ok(page.includes(`<code>${slug}</code>`));
+
+  await post('/api/results', { testId: 'SL-1', runAt: '2026-11-16T09:00:00Z', status: 'fail' });
+  assert.equal((await call('GET', '/api/failing')).body.find((t) => t.id === 'SL-1').slug, slug);
+
+  assert.equal((await call('PATCH', '/api/tests/SL-1', { shortDescription: 'x' })).body.slug, slug);
+  assert.equal((await call('PATCH', '/api/tests/SL-1', { slug: '' })).body.slug, '');
+  assert.match((await call('GET', '/tests/SL-1')).body, /<h1><code>SL-1<\/code>/);
+});
+
+test('a test moves with its history, and an empty group can be deleted', async () => {
+  await post('/api/groups', { id: 'old', description: 'Old' });
+  await post('/api/groups', { id: 'old/sub', description: 'Old sub', parentId: 'old' });
+  await post('/api/groups', { id: 'new', description: 'New' });
+  await post('/api/tests', { id: 'MV-1', groupId: 'old/sub', shortDescription: 'Moves' });
+  await post('/api/tests', { id: 'MV-2', groupId: 'old/sub', shortDescription: 'Retired' });
+  await post('/api/results', { testId: 'MV-1', runAt: '2026-11-16T09:00:00Z', status: 'pass' });
+  await call('DELETE', '/api/tests/MV-2');
+
+  const occupied = await call('DELETE', '/api/groups/old%2Fsub');
+  assert.equal(occupied.status, 409);
+  assert.match(occupied.body.error, /1 tests/);
+
+  const moved = await call('PATCH', '/api/tests/MV-1', { groupId: 'new' });
+  assert.equal(moved.body.groupId, 'new');
+  assert.equal((await call('GET', '/api/tests/MV-1/results')).body.length, 1);
+
+  assert.equal((await call('DELETE', '/api/groups/old')).status, 409);
+  assert.equal((await call('DELETE', '/api/groups/old%2Fsub')).status, 200);
+  assert.equal((await call('DELETE', '/api/groups/old')).status, 200);
+  assert.equal((await call('DELETE', '/api/groups/old')).status, 404);
+
+  const ids = async () => (await call('GET', '/api/groups')).body.map((g) => g.id);
+  assert.ok(!(await ids()).some((g) => g.startsWith('old')));
+  assert.ok(!(await call('GET', '/')).body.includes('Old sub'));
+  assert.equal((await call('GET', '/tests/MV-2')).status, 200);
+  assert.equal((await post('/api/tests', { id: 'MV-3', groupId: 'old/sub', shortDescription: 'x' })).status, 400);
+
+  await post('/api/tests/MV-2/restore');
+  assert.deepEqual((await ids()).filter((g) => g.startsWith('old')), ['old', 'old/sub']);
+});
+
+test('a deleted group can be created again', async () => {
+  await post('/api/groups', { id: 'again', description: 'First' });
+  await call('DELETE', '/api/groups/again');
+  const again = await post('/api/groups', { id: 'again', description: 'Second' });
+  assert.equal(again.status, 201);
+  assert.equal(again.body.description, 'Second');
+});
+
+test('an older database gains the newer columns on open', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const { mkdtempSync, rmSync } = await import('node:fs');
   const { join } = await import('node:path');
@@ -244,8 +311,9 @@ test('an older database gains the definition columns on open', async () => {
     INSERT INTO tests (id, group_id, short_description, created_at, updated_at) VALUES ('t', 'g', 't', 'now', 'now');`);
   old.close();
   const db = openDatabase(file);
-  const row = db.prepare('SELECT definition, definition_path FROM tests WHERE id = ?').get('t');
-  assert.deepEqual({ ...row }, { definition: '', definition_path: '' });
+  const row = db.prepare('SELECT definition, definition_path, slug FROM tests WHERE id = ?').get('t');
+  assert.deepEqual({ ...row }, { definition: '', definition_path: '', slug: '' });
+  assert.equal(db.prepare('SELECT deleted_at FROM test_groups WHERE id = ?').get('g').deleted_at, null);
   db.close();
   rmSync(dir, { recursive: true, force: true });
 });
